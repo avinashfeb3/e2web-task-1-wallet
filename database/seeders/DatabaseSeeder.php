@@ -3,23 +3,35 @@
 namespace Database\Seeders;
 
 use App\Models\User;
-use Illuminate\Database\Console\Seeds\WithoutModelEvents;
+use App\Services\WalletService;
+use App\Support\Money;
 use Illuminate\Database\Seeder;
 
 class DatabaseSeeder extends Seeder
 {
-    use WithoutModelEvents;
-
-    /**
-     * Seed the application's database.
-     */
-    public function run(): void
+    public function run(WalletService $walletService): void
     {
-        // User::factory(10)->create();
+        $demoUsers = [
+            ['name' => 'Alice', 'email' => 'alice@example.com', 'initial' => '1000.00'],
+            ['name' => 'Bob', 'email' => 'bob@example.com', 'initial' => '1000.00'],
+            ['name' => 'Charlie', 'email' => 'charlie@example.com', 'initial' => '500.00'],
+        ];
 
-        User::factory()->create([
-            'name' => 'Test User',
-            'email' => 'test@example.com',
-        ]);
+        foreach ($demoUsers as $data) {
+            $user = User::query()->firstOrCreate(
+                ['email' => $data['email']],
+                [
+                    'name' => $data['name'],
+                    'password' => 'password',
+                ],
+            );
+
+            $walletService->deposit(
+                user: $user,
+                amountMinor: Money::toMinor($data['initial']),
+                idempotencyKey: "seed-initial-deposit-{$user->email}",
+                description: 'Initial seeded balance',
+            );
+        }
     }
 }
