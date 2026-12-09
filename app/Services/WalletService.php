@@ -110,7 +110,9 @@ class WalletService
                     ->lockForUpdate()
                     ->firstOrFail();
 
-                // 2. Check idempotency key inside the lock (current read via lockForUpdate).
+                // 2. Check idempotency key after acquiring the wallet lock.
+                //    A plain read here avoids InnoDB gap locks on idempotency_keys while still
+                //    seeing any committed retry (snapshot starts after the wallet lock is granted).
                 $existing = $this->findIdempotencyKey($user->id, 'deposit', $idempotencyKey);
                 if ($existing !== null) {
                     return $this->replayIdempotencyKey($existing, $requestHash);
@@ -162,7 +164,7 @@ class WalletService
             }, attempts: 5);
         } catch (UniqueConstraintViolationException) {
             // Two identical retries raced concurrently; replay the committed response.
-            $existing = $this->findIdempotencyKey($user->id, 'deposit', $idempotencyKey, lock: false);
+            $existing = $this->findIdempotencyKey($user->id, 'deposit', $idempotencyKey);
             if ($existing !== null) {
                 return $this->replayIdempotencyKey($existing, $requestHash);
             }
@@ -337,7 +339,7 @@ class WalletService
                 return new WalletResult($responseBody, 201, replayed: false);
             }, attempts: 5);
         } catch (UniqueConstraintViolationException) {
-            $existing = $this->findIdempotencyKey($sender->id, 'transfer', $idempotencyKey, lock: false);
+            $existing = $this->findIdempotencyKey($sender->id, 'transfer', $idempotencyKey);
             if ($existing !== null) {
                 return $this->replayIdempotencyKey($existing, $requestHash);
             }
@@ -358,18 +360,13 @@ class WalletService
             ->paginate($perPage);
     }
 
-    private function findIdempotencyKey(int $userId, string $endpoint, string $key, bool $lock = true): ?IdempotencyKey
+    private function findIdempotencyKey(int $userId, string $endpoint, string $key): ?IdempotencyKey
     {
-        $query = IdempotencyKey::query()
+        return IdempotencyKey::query()
             ->where('user_id', $userId)
             ->where('endpoint', $endpoint)
-            ->where('key', $key);
-
-        if ($lock) {
-            $query->lockForUpdate();
-        }
-
-        return $query->first();
+            ->where('key', $key)
+            ->first();
     }
 
     private function replayIdempotencyKey(IdempotencyKey $existing, string $requestHash): WalletResult
