@@ -230,6 +230,7 @@ class WalletService
                     ->get()
                     ->keyBy('id');
 
+                    
                 $lockedSender = $lockedWallets->get($senderWallet->id);
                 $lockedRecipient = $lockedWallets->get($recipientWallet->id);
                 $lockedFeeWallet = $feeWallet !== null ? $lockedWallets->get($feeWallet->id) : null;
